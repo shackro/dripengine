@@ -1,11 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 
+const productionFrontendOrigin = "https://dripburger.vercel.app";
+
 function isAllowedOrigin(origin: string): boolean {
   const configured = (process.env.CORS_ORIGINS ?? "")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
-  if (configured.includes(origin)) return true;
+  if (origin === productionFrontendOrigin || configured.includes(origin)) return true;
   try {
     const url = new URL(origin);
     return (
