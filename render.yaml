@@ -36,6 +36,6 @@ services:
       - key: STAFF_ADMIN_PASSWORD
         sync: false
       - key: CORS_ORIGINS
-        sync: false
+        value: https://dripburger.vercel.app
       - key: STRAPI_API_TOKEN
         sync: false
