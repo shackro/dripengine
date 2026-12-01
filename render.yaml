@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: drip-burgers-engine
+    runtime: node
+    plan: starter
+    region: singapore
+    branch: main
+    autoDeploy: true
+    buildCommand: corepack enable && corepack pnpm install --frozen-lockfile && corepack pnpm build
+    preDeployCommand: corepack pnpm db:migrate && corepack pnpm db:bootstrap
+    startCommand: corepack pnpm start
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: CMS_API_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: STAFF_JWT_SECRET
+        generateValue: true
+      - key: STAFF_ACCESS_TOKEN_TTL
+        value: 8h
+      - key: STAFF_RESTAURANT_ID
+        sync: false
+      - key: DEFAULT_BRANCH_ID
+        sync: false
+      - key: RESTAURANT_NAME
+        sync: false
+      - key: DEFAULT_BRANCH_NAME
+        sync: false
+      - key: STAFF_ADMIN_USERNAME
+        sync: false
+      - key: STAFF_ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: STRAPI_API_TOKEN
+        sync: false
