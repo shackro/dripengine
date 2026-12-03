@@ -387,7 +387,6 @@ export async function updateCmsShowcaseSlide(
 
   const strapiData = {
     tab_label: data.tabLabel,
-    tabLabel: data.tabLabel,
     badge: data.badge,
     headline: data.headline,
     highlightWord: data.highlightWord,
@@ -400,7 +399,7 @@ export async function updateCmsShowcaseSlide(
     visualType: data.visualType,
     accentColor: data.accentColor,
     heightPreset: data.heightPreset,
-    mediaUrl: data.mediaUrl,
+    media_url: data.mediaUrl,
     autoplay_seconds: data.autoPlaySeconds,
     pause_on_hover: data.pauseOnHover,
     is_active: data.isActive,

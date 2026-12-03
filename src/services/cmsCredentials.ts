@@ -14,6 +14,8 @@ export interface CmsApiSettingsMetadata {
   updatedAt: string | null;
 }
 
+const DEFAULT_CMS_API_URL = "https://dripbgcms.onrender.com/api";
+
 export function normalizeCmsApiToken(token: string | null | undefined): string | null {
   const trimmed = token?.trim() ?? "";
   const normalized = trimmed.replace(/^Bearer\s+/i, "").trim();
@@ -58,8 +60,12 @@ export function decryptCmsApiToken(encrypted: string, restaurantId: string): str
   ]).toString("utf8");
 }
 
+export function resolveCmsApiBaseUrl(configuredUrl: string | undefined): string {
+  return (configuredUrl?.trim() || DEFAULT_CMS_API_URL).replace(/\/+$/, "");
+}
+
 function environmentApiBaseUrl(): string {
-  return (process.env.CMS_API_URL ?? process.env.CMS_BASE_URL ?? "").replace(/\/+$/, "");
+  return resolveCmsApiBaseUrl(process.env.CMS_API_URL ?? process.env.CMS_BASE_URL);
 }
 
 export async function getCmsApiCredentials(restaurantId: string): Promise<CmsApiCredentials> {

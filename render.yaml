@@ -16,7 +16,7 @@ services:
       - key: NODE_VERSION
         value: 22.14.0
       - key: CMS_API_URL
-        sync: false
+        value: https://dripbgcms.onrender.com/api
       - key: DATABASE_URL
         sync: false
       - key: STAFF_JWT_SECRET

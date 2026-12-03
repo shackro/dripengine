@@ -4,7 +4,13 @@ import {
   decryptCmsApiToken,
   encryptCmsApiToken,
   normalizeCmsApiToken,
+  resolveCmsApiBaseUrl,
 } from "./cmsCredentials.js";
+
+test("uses the production CMS API as the default and preserves explicit overrides", () => {
+  assert.equal(resolveCmsApiBaseUrl(undefined), "https://dripbgcms.onrender.com/api");
+  assert.equal(resolveCmsApiBaseUrl(" https://cms.example.com/api/ "), "https://cms.example.com/api");
+});
 
 test("normalizes pasted Bearer prefixes without changing raw Strapi tokens", () => {
   assert.equal(normalizeCmsApiToken("Bearer example-token"), "example-token");

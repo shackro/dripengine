@@ -12,8 +12,9 @@ M-Pesa verification by staff and optional Daraja STK Push collection.
    server listening on loopback. The sample `.env.example` uses port `5433`.
 3. Copy `.env.example` to `.env`, set `DATABASE_URL`, and set a random
    `STAFF_JWT_SECRET` of at least 32 characters. Keep `.env` private.
-4. Optionally configure `CMS_API_URL` (normally ending in `/api`) and
-   `STRAPI_API_TOKEN` as a private environment fallback. Managers and CMS
+4. Optionally configure `CMS_API_URL` (defaults to
+   `https://dripbgcms.onrender.com/api`) and `STRAPI_API_TOKEN` as a private
+   environment fallback. Managers and CMS
    admins can configure or replace the Strapi URL and token from the
    authenticated control room; the token is encrypted at rest and is never
    returned to the browser.
@@ -35,7 +36,7 @@ The repository includes a Render Blueprint in `render.yaml`. Create a dedicated
 PostgreSQL database (for example, on Neon), then set the Render environment
 variables marked **sync false** in the dashboard. Use the same
 `STAFF_RESTAURANT_ID` as the published CMS menu and choose a new UUID for
-`DEFAULT_BRANCH_ID`. Set `CMS_API_URL` to the production Strapi `/api` URL,
+`DEFAULT_BRANCH_ID`. Set `CMS_API_URL` to `https://dripbgcms.onrender.com/api`,
 `CORS_ORIGINS` to the exact Vercel site origin, and keep the database URL,
 Strapi token, and manager password out of Git and Vercel.
 

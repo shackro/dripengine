@@ -797,7 +797,6 @@ publicPromotionsRouter.get("/", async (req, res, next) => {
     );
     return res.json(rows.map(promotionView));
   } catch (error) {
-    console.error("Public promotions unavailable:", error instanceof Error ? error.message : "DatabaseError");
-    return res.json([]);
+    return next(error);
   }
 });
