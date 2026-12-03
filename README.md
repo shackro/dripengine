@@ -48,8 +48,11 @@ URL/token are needed only for the guarded one-time catalog import.
 
 The pre-deploy command applies versioned SQL migrations and creates the
 configured restaurant/branch only when absent; it does not run the local demo
-seed. After the first successful deploy, open the Render Shell and run
-`pnpm bootstrap:manager` once with `STAFF_ADMIN_USERNAME` (or set only
+seed. Before the production server begins accepting traffic, it applies any
+remaining migrations and performs the guarded catalog import once; later
+starts skip the import marker without contacting the source CMS. After the
+first successful deploy, open the Render Shell and run `pnpm bootstrap:manager`
+once with `STAFF_ADMIN_USERNAME` (or set only
 `STAFF_ADMIN_EMAIL` instead), `STAFF_ADMIN_PASSWORD`, and
 `STAFF_RESTAURANT_ID` set.
 Bootstrap never resets an existing password. Keep `STAFF_JWT_SECRET` stable

@@ -7,7 +7,7 @@ services:
     branch: main
     autoDeploy: true
     buildCommand: corepack enable && corepack pnpm install --frozen-lockfile && corepack pnpm build
-    preDeployCommand: corepack pnpm db:migrate && corepack pnpm db:bootstrap && if [ "${IMPORT_CMS_CATALOG_ON_DEPLOY:-NO}" = "YES" ]; then corepack pnpm db:import-cms --apply; fi
+    preDeployCommand: corepack pnpm db:migrate && corepack pnpm db:bootstrap
     startCommand: corepack pnpm start
     healthCheckPath: /ready
     envVars:
@@ -37,11 +37,3 @@ services:
         sync: false
       - key: CORS_ORIGINS
         value: https://dripburger.vercel.app
-      - key: SOURCE_CMS_API_URL
-        value: https://dripbgcms.onrender.com/api
-      - key: SOURCE_CMS_API_TOKEN
-        sync: false
-      - key: IMPORT_CMS_CATALOG_ON_DEPLOY
-        value: "YES"
-      - key: CONFIRM_PRODUCTION_CATALOG_IMPORT
-        value: "YES"
