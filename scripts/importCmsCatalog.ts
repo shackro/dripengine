@@ -672,6 +672,16 @@ async function main(): Promise<void> {
   if (cmsUrl.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(cmsUrl.hostname)) {
     throw new Error("SOURCE_CMS_API_URL must use HTTPS except for localhost development.");
   }
+  if (apply) {
+    const { rowCount } = await getDatabasePool().query(
+      "select 1 from public.menu_catalog_imports where source = 'legacy-cms-v1' and restaurant_id = $1",
+      [restaurantId],
+    );
+    if (rowCount) {
+      console.log("The legacy catalog was already imported; no database changes were made.");
+      return;
+    }
+  }
   const token = process.env.SOURCE_CMS_API_TOKEN?.trim() || undefined;
   const officialImages = await fetchOfficialImageCatalog();
   const categoryRecords = await fetchCmsCollection(apiBaseUrl, "categories", restaurantId, token);

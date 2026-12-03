@@ -14,9 +14,23 @@ app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-app.get("/ready", async (_req, res) => {
-  await query("SELECT 1");
-  res.json({ status: "ok", database: "connected" });
+app.get("/ready", async (_req, res, next) => {
+  try {
+    await query("SELECT 1");
+    const { rows } = await query<{ catalog_schema_ready: boolean }>(
+      `select to_regclass('public.menu_categories') is not null
+        and to_regclass('public.menu_items') is not null
+        and to_regclass('public.menu_media') is not null
+        and to_regclass('public.showcase_slides') is not null as catalog_schema_ready`,
+    );
+    if (!rows[0]?.catalog_schema_ready) {
+      res.status(503).json({ status: "error", database: "connected", catalog: "not_ready" });
+      return;
+    }
+    res.json({ status: "ok", database: "connected", catalog: "ready" });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use("/api/v1", apiRouter);

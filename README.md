@@ -21,8 +21,9 @@ accept submitted prices.
    origins. HTTP `localhost` and `127.0.0.1` origins with an explicit port are
    allowed for local Vite development.
 7. Start the server with `pnpm dev` (or `pnpm build && pnpm start`). `PORT`
-   defaults to `4000`. `/health` is a liveness check; `/ready` also verifies the
-   database connection and returns an error if PostgreSQL is unavailable.
+   defaults to `4000`. `/health` is a liveness check; `/ready` verifies the
+   database connection and required catalog tables. The start command applies
+   pending migrations before the server begins accepting traffic.
 
 Menu media is stored in PostgreSQL `bytea` (JPEG/PNG/WebP, 8 MiB maximum).
 For local development, set `PUBLIC_API_BASE_URL=http://127.0.0.1:4000/api/v1`;
