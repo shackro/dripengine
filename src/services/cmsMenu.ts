@@ -114,9 +114,20 @@ async function cmsFetch(
       signal: init?.signal ?? AbortSignal.timeout(15000),
     });
   } catch (error) {
+    const cause = error && typeof error === "object" && "cause" in error
+      ? error.cause
+      : undefined;
+    const code = cause && typeof cause === "object" && "code" in cause
+      ? cause.code
+      : undefined;
+    const safeCode = typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code)
+      ? code
+      : undefined;
     const reason = error instanceof Error && error.name === "TimeoutError"
       ? "timed out"
-      : "could not be reached";
+      : safeCode
+        ? `could not be reached (network error ${safeCode})`
+        : "could not be reached";
     throw new CmsServiceError(
       `Strapi ${reason}. Check CMS_API_URL and server availability.`,
       503,

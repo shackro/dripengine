@@ -32,3 +32,19 @@ test("does not accept a CMS token rejected by Strapi", async () => {
     fetchMock.mock.restore();
   }
 });
+
+test("reports safe network error codes when the CMS cannot be reached", async () => {
+  const cause = Object.assign(new Error("DNS lookup failed"), { code: "ENOTFOUND" });
+  const fetchError = Object.assign(new TypeError("fetch failed"), { cause });
+  const fetchMock = mock.method(globalThis, "fetch", async () => {
+    throw fetchError;
+  });
+  try {
+    await assert.rejects(
+      verifyCmsApiConnection("https://cms.example.test/api", "example-token"),
+      /network error ENOTFOUND/,
+    );
+  } finally {
+    fetchMock.mock.restore();
+  }
+});
