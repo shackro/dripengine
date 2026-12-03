@@ -30,10 +30,10 @@ export function corsMiddleware(
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Authorization,Content-Type,Idempotency-Key",
+      "Authorization,Content-Type,Idempotency-Key,X-File-Name",
     );
   }
   if (req.method === "OPTIONS") {

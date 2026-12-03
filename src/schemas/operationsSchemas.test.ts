@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   appendDineInTabSchema,
   availabilitySchema,
-  cmsApiSettingsSchema,
   darajaSettingsSchema,
   openDineInTabSchema,
   settleDineInTabSchema,
@@ -42,26 +41,18 @@ test("staff screen assignments require at least one supported work screen", () =
     role: "cashier",
     workScreens: ["admin"],
   }).success, false);
+  assert.equal(staffSchema.safeParse({
+    email: "restaurant-owner",
+    password: "secure-password-123",
+    displayName: "Restaurant Owner",
+    role: "owner",
+  }).success, true);
 });
 
 test("inventory updates accept non-negative stock counts and reject empty updates", () => {
   assert.equal(availabilitySchema.safeParse({ stockQuantity: 0, parLevel: 4 }).success, true);
   assert.equal(availabilitySchema.safeParse({ stockQuantity: -1 }).success, false);
   assert.equal(availabilitySchema.safeParse({}).success, false);
-});
-
-test("CMS settings require a secure Strapi API URL and optional token rotation", () => {
-  assert.equal(cmsApiSettingsSchema.safeParse({
-    apiBaseUrl: "https://cms.example.test/api",
-    apiToken: "new-api-token",
-  }).success, true);
-  assert.equal(cmsApiSettingsSchema.safeParse({
-    apiBaseUrl: "http://cms.example.test/api",
-    apiToken: "new-api-token",
-  }).success, false);
-  assert.equal(cmsApiSettingsSchema.safeParse({
-    apiBaseUrl: "https://cms.example.test/",
-  }).success, false);
 });
 
 test("Daraja settings require the exact public callback route", () => {

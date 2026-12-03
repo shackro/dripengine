@@ -20,20 +20,38 @@ async function main(): Promise<void> {
   const { rows: existingProfiles } = await query<{
     restaurant_id: string;
     role: string;
+    active: boolean;
     password_hash: string | null;
   }>(
-    "select restaurant_id, role, password_hash from staff_profiles where lower(email) = $1",
+    "select restaurant_id, role, active, password_hash from staff_profiles where lower(email) = $1",
     [email],
   );
   const existingProfile = existingProfiles[0];
   if (existingProfile) {
-    if (existingProfile.restaurant_id !== restaurantId || existingProfile.role !== "manager") {
-      throw new Error("An account with this email already exists outside the requested manager scope.");
+    if (existingProfile.restaurant_id !== restaurantId || !["owner", "manager"].includes(existingProfile.role)) {
+      throw new Error("An account with this email already exists outside the requested owner scope.");
     }
     if (!existingProfile.password_hash) {
-      throw new Error("This manager has no local password hash; use a new email or set a password through the manager workflow.");
+      throw new Error("This owner account has no local password hash; use a new email or set a password through the staff workflow.");
     }
-    console.log("Bootstrap already completed for this manager.");
+    if (existingProfile.role === "manager" && process.argv.includes("--promote-existing-manager")) {
+      if (!existingProfile.active) {
+        throw new Error("The existing manager account is inactive; activate it before promoting it to owner.");
+      }
+      const { rows: promotedProfiles } = await query(
+        `update staff_profiles
+         set role = 'owner', updated_at = now()
+         where lower(email) = $1 and restaurant_id = $2 and role = 'manager' and active = true
+         returning id`,
+        [email, restaurantId],
+      );
+      if (!promotedProfiles[0]) {
+        throw new Error("The existing manager account changed before it could be promoted.");
+      }
+      console.log("Existing manager promoted to owner. Its password was not changed.");
+      return;
+    }
+    console.log("Bootstrap already completed for this owner or manager.");
     return;
   }
 
@@ -49,10 +67,10 @@ async function main(): Promise<void> {
   await query(
     `insert into staff_profiles
       (restaurant_id, email, password_hash, display_name, role, active, work_screens)
-     values ($1, $2, $3, $4, 'manager', true, array['admin', 'staff', 'kitchen']::text[])`,
+     values ($1, $2, $3, $4, 'owner', true, array['admin', 'staff', 'kitchen']::text[])`,
     [restaurantId, email, passwordHash, username ? "Admin" : email],
   );
-  console.log("Manager bootstrap complete.");
+  console.log("Owner bootstrap complete.");
 }
 
 main()

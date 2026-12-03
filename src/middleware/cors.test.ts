@@ -4,7 +4,7 @@ import express from "express";
 import { test } from "node:test";
 import { corsMiddleware } from "./cors.js";
 
-test("allows a LAN CMS settings PUT preflight", async () => {
+test("allows a LAN admin catalog upload preflight", async () => {
   const origin = "http://192.168.0.100:5173";
   const previousOrigins = process.env.CORS_ORIGINS;
   process.env.CORS_ORIGINS = origin;
@@ -19,11 +19,11 @@ test("allows a LAN CMS settings PUT preflight", async () => {
       throw new Error("Test server did not expose a TCP address.");
     }
 
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/v1/ops/settings/cms`, {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/v1/ops/catalog/media`, {
       method: "OPTIONS",
       headers: {
         Origin: origin,
-        "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "authorization,content-type",
       },
     });
@@ -32,7 +32,7 @@ test("allows a LAN CMS settings PUT preflight", async () => {
     assert.equal(response.headers.get("access-control-allow-origin"), origin);
     assert.match(
       response.headers.get("access-control-allow-methods") ?? "",
-      /(?:^|,)\s*PUT\s*(?:,|$)/i,
+      /(?:^|,)\s*POST\s*(?:,|$)/i,
     );
     assert.match(
       response.headers.get("access-control-allow-headers") ?? "",

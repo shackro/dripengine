@@ -13,7 +13,7 @@ import {
   OrderPlacementError,
   placeOrder,
 } from "../services/orderPlacement.js";
-import { resolveCheckoutItems } from "../services/cmsMenu.js";
+import { resolveCheckoutItems } from "../services/menuCheckout.js";
 import {
   getDarajaSettings,
   normalizeKenyanPhone,

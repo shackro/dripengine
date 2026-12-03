@@ -4,7 +4,7 @@ import {
   createStaffAccessToken,
   verifyStaffPassword,
 } from "../lib/staffCredentials.js";
-import { requireStaff } from "../middleware/staffAuth.js";
+import { requireStaff, type StaffRole } from "../middleware/staffAuth.js";
 
 export const authRouter = Router();
 
@@ -20,7 +20,7 @@ authRouter.post("/login", async (req, res, next) => {
       email: string;
       password_hash: string | null;
       display_name: string;
-      role: "manager" | "admin" | "cashier" | "kitchen";
+      role: StaffRole;
       active: boolean;
       restaurant_id: string;
       work_screens: string[];

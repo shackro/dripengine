@@ -111,10 +111,10 @@ export const paymentSchema = z.object({
 const staffWorkScreenSchema = z.enum(["admin", "staff", "kitchen"]);
 
 function refineStaffWorkScreens(
-  data: { role?: "manager" | "admin" | "cashier" | "kitchen"; workScreens?: ("admin" | "staff" | "kitchen")[] },
+  data: { role?: "owner" | "manager" | "admin" | "cashier" | "kitchen"; workScreens?: ("admin" | "staff" | "kitchen")[] },
   ctx: z.RefinementCtx,
 ) {
-  if (!data.role || data.role === "manager" || !data.workScreens) return;
+  if (!data.role || data.role === "owner" || data.role === "manager" || !data.workScreens) return;
   if (data.role === "admin") {
     if (data.workScreens.length !== 1 || data.workScreens[0] !== "admin") {
       ctx.addIssue({
@@ -129,7 +129,7 @@ function refineStaffWorkScreens(
     ctx.addIssue({
       code: "custom",
       path: ["workScreens"],
-      message: "Only managers and CMS admins can use the admin screen.",
+      message: "Only owners, managers, and CMS admins can use the admin screen.",
     });
   }
 }
@@ -155,6 +155,7 @@ export const showcaseSlideSchema = z.object({
   visualType: z.enum(["image", "video"]),
   accentColor: z.enum(["amber", "pink", "lime", "sky"]),
   heightPreset: z.enum(["compact", "standard", "tall"]),
+  mediaId: z.string().uuid().nullable().optional(),
   mediaUrl: z.string().trim().max(2048),
   autoPlaySeconds: z.number().int().min(3).max(30),
   pauseOnHover: z.boolean(),
@@ -179,14 +180,14 @@ export const staffSchema = z.object({
   ),
   password: z.string().min(12).max(128),
   displayName: z.string().trim().min(1).max(120),
-  role: z.enum(["manager", "admin", "cashier", "kitchen"]),
+  role: z.enum(["owner", "manager", "admin", "cashier", "kitchen"]),
   workScreens: z.array(staffWorkScreenSchema).min(1).max(3).optional(),
 }).superRefine(refineStaffWorkScreens);
 
 export const activeSchema = z.object({ active: z.boolean() });
 
 export const staffAccessSchema = z.object({
-  role: z.enum(["manager", "admin", "cashier", "kitchen"]).optional(),
+  role: z.enum(["owner", "manager", "admin", "cashier", "kitchen"]).optional(),
   workScreens: z.array(staffWorkScreenSchema).min(1).max(3).optional(),
 }).refine((data) => data.role !== undefined || data.workScreens !== undefined, {
   message: "Role or work-screen permissions are required",
@@ -208,28 +209,4 @@ export const darajaSettingsSchema = z.object({
     ), {
       message: "Callback URL must end with /api/v1/payments/daraja/callback.",
     }),
-});
-
-export const cmsApiSettingsSchema = z.object({
-  apiBaseUrl: z.string().trim().url().max(512).refine((value) => {
-    let url: URL;
-    try {
-      url = new URL(value);
-    } catch {
-      return false;
-    }
-    const secureProtocol = url.protocol === "https:";
-    const localDevelopmentUrl = url.protocol === "http:"
-      && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    const isApiPath = url.pathname.replace(/\/+$/, "").endsWith("/api");
-    return (secureProtocol || localDevelopmentUrl)
-      && isApiPath
-      && !url.username
-      && !url.password
-      && !url.search
-      && !url.hash;
-  }, {
-    message: "Use an HTTPS Strapi URL ending in /api (HTTP is allowed only for localhost).",
-  }),
-  apiToken: z.string().trim().min(1).max(2048).optional(),
 });

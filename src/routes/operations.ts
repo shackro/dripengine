@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { randomUUID } from "node:crypto";
 import { query, withTransaction } from "../lib/database.js";
 import { hashStaffPassword } from "../lib/staffCredentials.js";
 import {
@@ -12,7 +13,6 @@ import {
   activeSchema,
   availabilitySchema,
   checkoutSchema,
-  cmsApiSettingsSchema,
   darajaSettingsSchema,
   paymentSchema,
   promotionSchema,
@@ -21,20 +21,9 @@ import {
   staffAccessSchema,
   statusSchema,
 } from "../schemas/operationsSchemas.js";
-import {
-  fetchCmsMenuItems,
-  fetchCmsShowcaseSlides,
-  updateCmsInventory,
-  updateCmsShowcaseSlide,
-  verifyCmsApiConnection,
-} from "../services/cmsMenu.js";
+import { publicMenuApiBaseUrl } from "../services/menuCatalog.js";
 import { normalizeOrder, placeOrder, OrderPlacementError } from "../services/orderPlacement.js";
 import { auditOperation, restaurantBranchIds } from "../services/operations.js";
-import {
-  getCmsApiCredentials,
-  getCmsApiSettingsMetadata,
-  saveCmsApiSettings,
-} from "../services/cmsCredentials.js";
 import {
   getDarajaSettings,
   getDarajaSettingsMetadata,
@@ -61,7 +50,7 @@ type StaffProfileRow = {
 };
 
 function workScreensForRole(role: StaffRole, requested?: StaffWorkScreen[]): StaffWorkScreen[] {
-  if (role === "manager") return ALL_MANAGER_WORK_SCREENS;
+  if (role === "owner" || role === "manager") return ALL_MANAGER_WORK_SCREENS;
   if (role === "admin") return ["admin"];
   const nonAdminScreens = requested?.filter((screen) => screen !== "admin");
   return nonAdminScreens?.length
@@ -124,7 +113,7 @@ operationsRouter.get("/events", allowWorkScreens("staff", "kitchen"), async (req
   });
 });
 
-operationsRouter.get("/payments/daraja", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.get("/payments/daraja", allowRoles("owner", "manager"), async (req, res, next) => {
   try {
     return res.json(await getDarajaSettingsMetadata(req.staff!.restaurantId));
   } catch (error) {
@@ -132,7 +121,7 @@ operationsRouter.get("/payments/daraja", allowRoles("manager"), async (req, res,
   }
 });
 
-operationsRouter.put("/payments/daraja", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.put("/payments/daraja", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = darajaSettingsSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   try {
@@ -164,37 +153,6 @@ operationsRouter.put("/payments/daraja", allowRoles("manager"), async (req, res,
   }
 });
 
-operationsRouter.get("/settings/cms", allowRoles("manager", "admin"), async (req, res, next) => {
-  try {
-    return res.json(await getCmsApiSettingsMetadata(req.staff!.restaurantId));
-  } catch (error) {
-    return next(error);
-  }
-});
-
-operationsRouter.put("/settings/cms", allowRoles("manager", "admin"), async (req, res, next) => {
-  const parsed = cmsApiSettingsSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
-  try {
-    const restaurantId = req.staff!.restaurantId;
-    const currentCredentials = await getCmsApiCredentials(restaurantId);
-    const apiToken = parsed.data.apiToken ?? currentCredentials.apiToken;
-    await verifyCmsApiConnection(parsed.data.apiBaseUrl, apiToken);
-    await saveCmsApiSettings(
-      restaurantId,
-      req.staff!.id,
-      parsed.data.apiBaseUrl,
-      parsed.data.apiToken,
-    );
-    await auditOperation(req.staff!, "cms.credentials_configured", "cms_api_settings", req.staff!.restaurantId, {
-      apiBaseUrl: parsed.data.apiBaseUrl,
-    });
-    return res.json(await getCmsApiSettingsMetadata(req.staff!.restaurantId));
-  } catch (error) {
-    return next(error);
-  }
-});
-
 function parseIdempotencyKey(value: unknown): string | undefined {
   return typeof value === "string" && value.trim()
     ? value.trim().slice(0, 128)
@@ -218,7 +176,7 @@ function promotionView(row: any) {
 
 operationsRouter.get(
   "/orders",
-  allowRoles("manager", "cashier", "kitchen"),
+  allowRoles("owner", "manager", "cashier", "kitchen"),
   allowWorkScreens("staff", "kitchen"),
   async (req, res, next) => {
   try {
@@ -253,7 +211,7 @@ operationsRouter.get(
 
 operationsRouter.post(
   "/orders",
-  allowRoles("manager", "cashier"),
+  allowRoles("owner", "manager", "cashier"),
   allowWorkScreens("staff"),
   async (req, res, next) => {
   const parsed = checkoutSchema.safeParse(req.body);
@@ -278,7 +236,7 @@ operationsRouter.post(
 
 operationsRouter.patch(
   "/orders/:id/status",
-  allowRoles("manager", "cashier", "kitchen"),
+  allowRoles("owner", "manager", "cashier", "kitchen"),
   allowWorkScreens("staff", "kitchen"),
   async (req, res, next) => {
     const parsed = statusSchema.safeParse(req.body);
@@ -352,7 +310,7 @@ operationsRouter.patch(
 
 operationsRouter.post(
   "/orders/:id/payment",
-  allowRoles("manager", "cashier"),
+  allowRoles("owner", "manager", "cashier"),
   allowWorkScreens("staff"),
   async (req, res, next) => {
     const parsed = paymentSchema.safeParse(req.body);
@@ -425,76 +383,240 @@ operationsRouter.post(
   },
 );
 
-operationsRouter.get("/inventory", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.get("/inventory", allowRoles("owner", "manager"), async (req, res, next) => {
   try {
-    const items = await fetchCmsMenuItems(undefined, req.staff!.restaurantId);
-    return res.json(
-      [...items.values()]
-        .filter((item) => item.restaurantId === req.staff!.restaurantId)
-        .map((item) => ({
-          id: item.documentId,
-          documentId: item.documentId,
-          name: item.name,
-          description: item.description,
-          category: item.category,
-          price: item.price,
-          isAvailable: item.isAvailable,
-          stockQuantity: item.stockQuantity,
-          parLevel: item.parLevel,
-        })),
+    const { rows } = await query(
+      `select item.document_id as id, item.document_id as "documentId",
+              item.name, item.description, category.name as category,
+              item.price, item.is_available as "isAvailable",
+              item.stock_quantity as "stockQuantity", item.par_level as "parLevel"
+       from public.menu_items item
+       left join public.menu_categories category
+         on category.id = item.category_id and category.restaurant_id = item.restaurant_id
+       where item.restaurant_id = $1
+       order by category.sort_order nulls last, item.sort_order, item.name`,
+      [req.staff!.restaurantId],
     );
+    return res.json(rows);
   } catch (error) {
     return next(error);
   }
 });
 
-operationsRouter.patch("/inventory/:documentId", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.patch("/inventory/:documentId", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = availabilitySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   try {
-    const updated = await updateCmsInventory(
-      String(req.params.documentId),
-      req.staff!.restaurantId,
-      parsed.data,
+    const currentResult = await query(
+      `select id, is_available, stock_quantity, par_level
+       from public.menu_items
+       where restaurant_id = $1 and document_id = $2`,
+      [req.staff!.restaurantId, String(req.params.documentId)],
     );
+    const current = currentResult.rows[0];
+    if (!current) return res.status(404).json({ error: "Menu item not found" });
+    const stockQuantity = parsed.data.stockQuantity === undefined
+      ? current.stock_quantity
+      : parsed.data.stockQuantity;
+    const isAvailable = parsed.data.stockQuantity === 0
+      ? false
+      : parsed.data.isAvailable ?? current.is_available;
+    if (isAvailable && stockQuantity === 0) {
+      return res.status(400).json({ error: "A menu item cannot be made available while its stock is zero." });
+    }
+    const { rows } = await query(
+      `update public.menu_items
+       set is_available = $1, stock_quantity = $2, par_level = $3,
+           updated_at = now(), updated_by_staff_id = $4
+       where id = $5
+       returning document_id, name, is_available, stock_quantity, par_level`,
+      [
+        isAvailable,
+        stockQuantity,
+        parsed.data.parLevel === undefined ? current.par_level : parsed.data.parLevel,
+        req.staff!.id,
+        current.id,
+      ],
+    );
+    const updated = rows[0];
     await auditOperation(req.staff!, "inventory.updated", "menu_item", String(req.params.documentId), {
-      isAvailable: updated.isAvailable,
-      stockQuantity: updated.stockQuantity,
-      parLevel: updated.parLevel,
+      isAvailable: updated.is_available,
+      stockQuantity: updated.stock_quantity,
+      parLevel: updated.par_level,
     });
     return res.json({
-      id: updated.documentId,
-      documentId: updated.documentId,
+      id: updated.document_id,
+      documentId: updated.document_id,
       name: updated.name,
-      isAvailable: updated.isAvailable,
-      stockQuantity: updated.stockQuantity,
-      parLevel: updated.parLevel,
+      isAvailable: updated.is_available,
+      stockQuantity: updated.stock_quantity,
+      parLevel: updated.par_level,
     });
   } catch (error) {
     return next(error);
   }
 });
 
-operationsRouter.get("/content/showcase", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.get("/content/showcase", allowRoles("owner", "manager"), async (req, res, next) => {
   try {
-  return res.json(await fetchCmsShowcaseSlides(req.staff!.restaurantId));
+    const { rows } = await query(
+      `select document_id as "documentId", restaurant_id::text as "restaurantId",
+              tab_label as "tabLabel", badge, headline, highlight_word as "highlightWord",
+              description, price_or_tag as "priceOrTag", cta_label as "ctaLabel",
+              button_link as "buttonLink", scroll_target_id as "scrollTargetId",
+              visual_type as "visualType", accent_color as "accentColor",
+              height_preset as "heightPreset", media_url as "mediaUrl",
+              autoplay_seconds as "autoPlaySeconds", pause_on_hover as "pauseOnHover",
+              is_active as "isActive", sort_order as "sortOrder", layout,
+              media_id::text as "mediaId"
+       from public.showcase_slides
+       where restaurant_id = $1
+       order by sort_order, created_at`,
+      [req.staff!.restaurantId],
+    );
+    const baseUrl = publicMenuApiBaseUrl(req).replace(/\/+$/, "");
+    return res.json(rows.map((slide) => ({
+      ...slide,
+      mediaUrl: slide.mediaId
+        ? `${baseUrl}/media/${encodeURIComponent(String(slide.mediaId))}`
+        : slide.mediaUrl,
+    })));
   } catch (error) {
-  return next(error);
+    return next(error);
+  }
+});
+
+operationsRouter.post("/content/showcase", allowRoles("owner", "manager"), async (req, res, next) => {
+  const parsed = showcaseSlideSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
+  try {
+    const data = parsed.data;
+    if (data.mediaId) {
+      const { rowCount } = await query(
+        "select 1 from public.menu_media where id = $1 and restaurant_id = $2",
+        [data.mediaId, req.staff!.restaurantId],
+      );
+      if (!rowCount) return res.status(400).json({ error: "Selected image is not in this restaurant." });
+    }
+    const { rows } = await query(
+      `insert into public.showcase_slides (
+        document_id, restaurant_id, tab_label, badge, headline, highlight_word,
+        description, price_or_tag, cta_label, button_link, scroll_target_id,
+        visual_type, accent_color, height_preset, media_id, media_url,
+        autoplay_seconds, pause_on_hover, is_active, sort_order, layout,
+        updated_by_staff_id
+      ) values (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+        $16, $17, $18, $19, $20, $21, $22
+      )
+      returning document_id as "documentId", restaurant_id::text as "restaurantId",
+                tab_label as "tabLabel", badge, headline, highlight_word as "highlightWord",
+                description, price_or_tag as "priceOrTag", cta_label as "ctaLabel",
+                button_link as "buttonLink", scroll_target_id as "scrollTargetId",
+                visual_type as "visualType", accent_color as "accentColor",
+                height_preset as "heightPreset", media_id::text as "mediaId",
+                media_url as "mediaUrl", autoplay_seconds as "autoPlaySeconds",
+                pause_on_hover as "pauseOnHover", is_active as "isActive",
+                sort_order as "sortOrder", layout`,
+      [
+        `slide_${randomUUID().replaceAll("-", "")}`,
+        req.staff!.restaurantId,
+        data.tabLabel,
+        data.badge,
+        data.headline,
+        data.highlightWord,
+        data.description,
+        data.priceOrTag,
+        data.ctaLabel,
+        data.buttonLink,
+        data.scrollTargetId,
+        data.visualType,
+        data.accentColor,
+        data.heightPreset,
+        data.mediaId ?? null,
+        data.mediaId ? "" : data.mediaUrl,
+        data.autoPlaySeconds,
+        data.pauseOnHover,
+        data.isActive,
+        data.sortOrder,
+        data.layout,
+        req.staff!.id,
+      ],
+    );
+    const slide = rows[0];
+    if (slide.mediaId) {
+      slide.mediaUrl = `${publicMenuApiBaseUrl(req).replace(/\/+$/, "")}/media/${encodeURIComponent(String(slide.mediaId))}`;
+    }
+    await auditOperation(req.staff!, "content.showcase_created", "showcase_slide", slide.documentId);
+    return res.status(201).json(slide);
+  } catch (error) {
+    return next(error);
   }
 });
 
 operationsRouter.patch(
   "/content/showcase/:documentId",
-  allowRoles("manager"),
+  allowRoles("owner", "manager"),
   async (req, res, next) => {
   const parsed = showcaseSlideSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   try {
-    const updated = await updateCmsShowcaseSlide(
-      String(req.params.documentId),
-      req.staff!.restaurantId,
-      parsed.data,
+    const data = parsed.data;
+    if (data.mediaId) {
+      const { rowCount } = await query(
+        "select 1 from public.menu_media where id = $1 and restaurant_id = $2",
+        [data.mediaId, req.staff!.restaurantId],
+      );
+      if (!rowCount) return res.status(400).json({ error: "Selected image is not in this restaurant." });
+    }
+    const { rows } = await query(
+      `update public.showcase_slides
+       set tab_label = $1, badge = $2, headline = $3, highlight_word = $4,
+           description = $5, price_or_tag = $6, cta_label = $7, button_link = $8,
+           scroll_target_id = $9, visual_type = $10, accent_color = $11,
+             height_preset = $12, media_id = $13, media_url = $14, autoplay_seconds = $15,
+             pause_on_hover = $16, is_active = $17, sort_order = $18, layout = $19,
+             updated_at = now(), updated_by_staff_id = $20
+         where restaurant_id = $21 and document_id = $22
+       returning document_id as "documentId", restaurant_id::text as "restaurantId",
+                 tab_label as "tabLabel", badge, headline, highlight_word as "highlightWord",
+                 description, price_or_tag as "priceOrTag", cta_label as "ctaLabel",
+                 button_link as "buttonLink", scroll_target_id as "scrollTargetId",
+                 visual_type as "visualType", accent_color as "accentColor",
+                 height_preset as "heightPreset", media_id::text as "mediaId",
+                 media_url as "mediaUrl",
+                 autoplay_seconds as "autoPlaySeconds", pause_on_hover as "pauseOnHover",
+                 is_active as "isActive", sort_order as "sortOrder", layout`,
+      [
+        data.tabLabel,
+        data.badge,
+        data.headline,
+        data.highlightWord,
+        data.description,
+        data.priceOrTag,
+        data.ctaLabel,
+        data.buttonLink,
+        data.scrollTargetId,
+        data.visualType,
+        data.accentColor,
+        data.heightPreset,
+        data.mediaId ?? null,
+        data.mediaUrl,
+        data.autoPlaySeconds,
+        data.pauseOnHover,
+        data.isActive,
+        data.sortOrder,
+        data.layout,
+        req.staff!.id,
+        req.staff!.restaurantId,
+        String(req.params.documentId),
+      ],
     );
+    const updated = rows[0];
+    if (!updated) return res.status(404).json({ error: "Showcase slide not found" });
+    if (updated.mediaId) {
+      updated.mediaUrl = `${publicMenuApiBaseUrl(req).replace(/\/+$/, "")}/media/${encodeURIComponent(String(updated.mediaId))}`;
+    }
     await auditOperation(req.staff!, "content.showcase_updated", "showcase_slide", updated.documentId, {
       isActive: updated.isActive,
       sortOrder: updated.sortOrder,
@@ -506,7 +628,21 @@ operationsRouter.patch(
   },
 );
 
-operationsRouter.get("/promotions", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.delete("/content/showcase/:documentId", allowRoles("owner", "manager"), async (req, res, next) => {
+  try {
+    const { rowCount } = await query(
+      "delete from public.showcase_slides where restaurant_id = $1 and document_id = $2",
+      [req.staff!.restaurantId, String(req.params.documentId)],
+    );
+    if (!rowCount) return res.status(404).json({ error: "Showcase slide not found" });
+    await auditOperation(req.staff!, "content.showcase_deleted", "showcase_slide", String(req.params.documentId));
+    return res.status(204).end();
+  } catch (error) {
+    return next(error);
+  }
+});
+
+operationsRouter.get("/promotions", allowRoles("owner", "manager"), async (req, res, next) => {
   try {
     const { rows } = await query(
       `select * from promotions
@@ -520,7 +656,7 @@ operationsRouter.get("/promotions", allowRoles("manager"), async (req, res, next
   }
 });
 
-operationsRouter.post("/promotions", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.post("/promotions", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = promotionSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   try {
@@ -547,7 +683,7 @@ operationsRouter.post("/promotions", allowRoles("manager"), async (req, res, nex
   }
 });
 
-operationsRouter.patch("/promotions/:id", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.patch("/promotions/:id", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = promotionSchema.partial().safeParse(req.body);
   if (!parsed.success || !Object.keys(req.body ?? {}).length) {
     return res.status(400).json({ error: parsed.success ? "At least one field is required" : parsed.error.issues });
@@ -588,7 +724,7 @@ operationsRouter.patch("/promotions/:id", allowRoles("manager"), async (req, res
   }
 });
 
-operationsRouter.get("/payments", allowRoles("manager", "cashier"), async (req, res, next) => {
+operationsRouter.get("/payments", allowRoles("owner", "manager", "cashier"), async (req, res, next) => {
   try {
     const branchIds = await restaurantBranchIds(req.staff!.restaurantId);
     if (!branchIds.length) return res.json([]);
@@ -625,7 +761,7 @@ operationsRouter.get("/payments", allowRoles("manager", "cashier"), async (req, 
   }
 });
 
-operationsRouter.get("/staff", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.get("/staff", allowRoles("owner", "manager"), async (req, res, next) => {
   try {
     const { rows } = await query<StaffProfileRow>(
       `select id, email, display_name, role, active, restaurant_id, work_screens, created_at
@@ -640,9 +776,12 @@ operationsRouter.get("/staff", allowRoles("manager"), async (req, res, next) => 
   }
 });
 
-operationsRouter.post("/staff", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.post("/staff", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = staffSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
+  if (parsed.data.role === "owner" && req.staff!.role !== "owner") {
+    return res.status(403).json({ error: "Only an owner can grant owner access." });
+  }
   try {
     const passwordHash = await hashStaffPassword(parsed.data.password);
     const workScreens = workScreensForRole(parsed.data.role, parsed.data.workScreens);
@@ -668,7 +807,7 @@ operationsRouter.post("/staff", allowRoles("manager"), async (req, res, next) =>
   }
 });
 
-operationsRouter.patch("/staff/:id/access", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.patch("/staff/:id/access", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = staffAccessSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   try {
@@ -682,20 +821,29 @@ operationsRouter.patch("/staff/:id/access", allowRoles("manager"), async (req, r
       );
       const target = rows[0];
       if (!target) return { error: "not_found" as const };
+      if (
+        (target.role === "owner" || parsed.data.role === "owner")
+        && req.staff!.role !== "owner"
+      ) {
+        return { error: "owner_access" as const };
+      }
 
       const role = parsed.data.role ?? target.role as StaffRole;
       const workScreens = workScreensForRole(
         role,
         parsed.data.workScreens ?? (role === target.role ? target.work_screens : undefined),
       );
-      if (target.id === req.staff!.id && role !== "manager") {
+      if (target.id === req.staff!.id && role !== req.staff!.role) {
         return { error: "self_demotion" as const };
       }
-      if (target.role === "manager" && role !== "manager") {
+      if (
+        ["owner", "manager"].includes(target.role)
+        && !["owner", "manager"].includes(role)
+      ) {
         const { rows: managers } = await client.query(
           `select count(*)::int as count
            from staff_profiles
-           where restaurant_id = $1 and role = 'manager' and active = true`,
+           where restaurant_id = $1 and role in ('owner', 'manager') and active = true`,
           [req.staff!.restaurantId],
         );
         if (Number(managers[0]?.count) <= 1) return { error: "last_manager" as const };
@@ -714,7 +862,10 @@ operationsRouter.patch("/staff/:id/access", allowRoles("manager"), async (req, r
     if ("error" in result) {
       if (result.error === "not_found") return res.status(404).json({ error: "Staff member not found" });
       if (result.error === "self_demotion") {
-        return res.status(409).json({ error: "You cannot remove your own manager access." });
+        return res.status(409).json({ error: "You cannot change your own owner or manager role." });
+      }
+      if (result.error === "owner_access") {
+        return res.status(403).json({ error: "Only an owner can change owner access." });
       }
       return res.status(409).json({ error: "At least one active manager must remain for this restaurant." });
     }
@@ -728,7 +879,7 @@ operationsRouter.patch("/staff/:id/access", allowRoles("manager"), async (req, r
   }
 });
 
-operationsRouter.patch("/staff/:id/active", allowRoles("manager"), async (req, res, next) => {
+operationsRouter.patch("/staff/:id/active", allowRoles("owner", "manager"), async (req, res, next) => {
   const parsed = activeSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues });
   try {
@@ -742,12 +893,15 @@ operationsRouter.patch("/staff/:id/active", allowRoles("manager"), async (req, r
       );
       const target = rows[0];
       if (!target) return { error: "not_found" as const };
+      if (target.role === "owner" && req.staff!.role !== "owner") {
+        return { error: "owner_access" as const };
+      }
       if (!parsed.data.active && target.id === req.staff!.id) return { error: "self_disable" as const };
-      if (!parsed.data.active && target.role === "manager") {
+      if (!parsed.data.active && ["owner", "manager"].includes(target.role)) {
         const { rows: managers } = await client.query(
           `select count(*)::int as count
            from staff_profiles
-           where restaurant_id = $1 and role = 'manager' and active = true`,
+           where restaurant_id = $1 and role in ('owner', 'manager') and active = true`,
           [req.staff!.restaurantId],
         );
         if (Number(managers[0]?.count) <= 1) return { error: "last_manager" as const };
@@ -764,6 +918,7 @@ operationsRouter.patch("/staff/:id/active", allowRoles("manager"), async (req, r
     if ("error" in result) {
       if (result.error === "not_found") return res.status(404).json({ error: "Staff member not found" });
       if (result.error === "self_disable") return res.status(409).json({ error: "You cannot disable your own account." });
+      if (result.error === "owner_access") return res.status(403).json({ error: "Only an owner can deactivate owner accounts." });
       return res.status(409).json({ error: "At least one active manager must remain for this restaurant." });
     }
     const data = result.staff;

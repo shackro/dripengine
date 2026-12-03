@@ -1,9 +1,9 @@
 # restaurant-engine
 
-Express + PostgreSQL API for canonical guest/staff orders and restaurant operations.
-Strapi remains the authoritative source for menu names, prices, add-ons, and
-availability. The engine does not accept submitted prices. It supports manual
-M-Pesa verification by staff and optional Daraja STK Push collection.
+Express + PostgreSQL API for the public menu, menu media, canonical guest/staff
+orders, and restaurant operations. PostgreSQL is the source of truth for menu
+names, prices, add-ons, availability, and showcase content. The engine does not
+accept submitted prices.
 
 ## Local setup
 
@@ -12,33 +12,38 @@ M-Pesa verification by staff and optional Daraja STK Push collection.
    server listening on loopback. The sample `.env.example` uses port `5433`.
 3. Copy `.env.example` to `.env`, set `DATABASE_URL`, and set a random
    `STAFF_JWT_SECRET` of at least 32 characters. Keep `.env` private.
-4. Optionally configure `CMS_API_URL` (defaults to
-   `https://dripbgcms.onrender.com/api`) and `STRAPI_API_TOKEN` as a private
-   environment fallback. Managers and CMS
-   admins can configure or replace the Strapi URL and token from the
-   authenticated control room; the token is encrypted at rest and is never
-   returned to the browser.
-5. Run `pnpm db:setup` to apply the PostgreSQL-compatible baseline and seed the
+4. Run `pnpm db:setup` to apply the PostgreSQL-compatible baseline and seed the
    development restaurant/branch. The setup command accepts only a localhost
    database URL and does not alter a remote database.
-6. To create the initial local manager, set `STAFF_ADMIN_EMAIL` and
+5. To create the initial local owner, set `STAFF_ADMIN_EMAIL` and
    `STAFF_ADMIN_PASSWORD` in `.env`, then run `pnpm bootstrap:manager`.
-7. Set `CORS_ORIGINS` to a comma-separated exact list of deployed frontend
+6. Set `CORS_ORIGINS` to a comma-separated exact list of deployed frontend
    origins. HTTP `localhost` and `127.0.0.1` origins with an explicit port are
    allowed for local Vite development.
-8. Start the server with `pnpm dev` (or `pnpm build && pnpm start`). `PORT`
+7. Start the server with `pnpm dev` (or `pnpm build && pnpm start`). `PORT`
    defaults to `4000`. `/health` is a liveness check; `/ready` also verifies the
    database connection and returns an error if PostgreSQL is unavailable.
+
+Menu media is stored in PostgreSQL `bytea` (JPEG/PNG/WebP, 8 MiB maximum).
+For local development, set `PUBLIC_API_BASE_URL=http://127.0.0.1:4000/api/v1`;
+production uses the service URL in the Render blueprint.
+
+The one-time legacy catalog importer is dry-run by default:
+`pnpm db:import-cms --dry-run`. It reads `SOURCE_CMS_API_URL` and the
+server-only `SOURCE_CMS_API_TOKEN`; it writes only when explicitly passed
+`--apply` and `CONFIRM_PRODUCTION_CATALOG_IMPORT=YES`. It imports existing
+menu/category/showcase data and verified image bytes once per restaurant.
+The legacy CMS is not part of runtime menu, checkout, or staff traffic.
 
 ### Render deployment
 
 The repository includes a Render Blueprint in `render.yaml`. Create a dedicated
 PostgreSQL database (for example, on Neon), then set the Render environment
-variables marked **sync false** in the dashboard. Use the same
-`STAFF_RESTAURANT_ID` as the published CMS menu and choose a new UUID for
-`DEFAULT_BRANCH_ID`. Set `CMS_API_URL` to `https://dripbgcms.onrender.com/api`,
-`CORS_ORIGINS` to the exact Vercel site origin, and keep the database URL,
-Strapi token, and manager password out of Git and Vercel.
+variables marked **sync false** in the dashboard. Choose the production
+`STAFF_RESTAURANT_ID` and a new UUID for `DEFAULT_BRANCH_ID`. Set
+`CORS_ORIGINS` to the exact Vercel site origin, and keep database URLs, source
+CMS import tokens, and staff passwords out of Git and Vercel. The legacy CMS
+URL/token are needed only for the guarded one-time catalog import.
 
 The pre-deploy command applies versioned SQL migrations and creates the
 configured restaurant/branch only when absent; it does not run the local demo
@@ -46,33 +51,36 @@ seed. After the first successful deploy, open the Render Shell and run
 `pnpm bootstrap:manager` once with `STAFF_ADMIN_USERNAME` (or set only
 `STAFF_ADMIN_EMAIL` instead), `STAFF_ADMIN_PASSWORD`, and
 `STAFF_RESTAURANT_ID` set.
-Bootstrap never resets an existing manager password. Keep `STAFF_JWT_SECRET`
-stable across deploys: rotating it invalidates staff sessions and prevents
-decrypting saved CMS/Daraja credentials.
+Bootstrap never resets an existing password. Keep `STAFF_JWT_SECRET` stable
+across deploys: rotating it invalidates staff sessions and saved Daraja credentials.
 
 Set `DATABASE_URL` to the production PostgreSQL provider's connection string.
 The engine enables TLS automatically for production and remote database
 connections; local loopback PostgreSQL stays unchanged. Do not reuse the CMS
 database. Before accepting orders, verify `/ready`, the Vercel site's CORS
-origin, the CMS menu/API connection, and production Daraja settings. Sandbox
+origin, the public menu endpoint, and production Daraja settings. Sandbox
 credentials must not be used for live payments.
 
-### First manager
+### First owner
 
 Set `STAFF_ADMIN_USERNAME` (or `STAFF_ADMIN_EMAIL`), `STAFF_ADMIN_PASSWORD`
 (12+ characters), and `STAFF_RESTAURANT_ID` in the private local environment,
-then explicitly run `pnpm bootstrap:manager`. Username-based manager accounts
-sign in with their username; email-based accounts keep using their email.
+then explicitly run `pnpm bootstrap:manager`. The bootstrap creates an owner.
+Username-based accounts sign in with their username; email-based accounts keep using their email.
 Bootstrap is never automatic and will not overwrite an existing password.
-Further staff accounts are created by an authenticated manager; password
+If the configured account already exists as an active manager and needs to
+become the first owner, run `pnpm bootstrap:manager -- --promote-existing-manager`
+explicitly. This changes only that account's role and does not change its
+password; ordinary bootstrap runs never promote an existing manager.
+Further staff accounts are created by an authenticated owner or manager; password
 hashes are stored in PostgreSQL. Staff can sign in with their username or work
-email. Managers can assign the **CMS admin** role from the control room; that
-account is limited to the CMS settings page at `/cms-settings`.
+email. Owners and managers can assign a **menu admin** role that can edit menu
+items, categories, and images, but cannot administer staff, payments, or
+operations.
 
-The schema is PostgreSQL-compatible and can be migrated to Supabase PostgreSQL
-later by applying the migration there and configuring `DATABASE_URL`. This
-engine uses app-managed scrypt password hashes and JWTs; it does not use
-Supabase Auth or the Supabase client SDK.
+The schema is PostgreSQL-compatible and can use a managed PostgreSQL provider
+by configuring `DATABASE_URL`. This engine uses app-managed scrypt password
+hashes and JWTs; it does not use Supabase Auth or the Supabase client SDK.
 
 ## API
 
@@ -98,9 +106,10 @@ All routes below are under `/api/v1`.
 - `POST /tabs/open` opens one pay-after-meal tab for a branch/table. It accepts
   the normal menu item IDs and quantities, returns an order tracking token, and
   rejects another active tab at that table.
+  Catalog data is always resolved against PostgreSQL; submitted prices are ignored.
 - `GET /tabs/:orderId`, `POST /tabs/:orderId/append`, and
   `POST /tabs/:orderId/settle` require that token in
-  `X-Order-Tracking-Token`. Each appended round is priced against the live CMS
+  `X-Order-Tracking-Token`. Each appended round is priced against the live database
   catalog, stored separately with an idempotency key, and added to the running
   bill. The tab remains open until staff records cash/manual M-Pesa or a valid
   Daraja callback confirms the full STK amount. Customer requests for cash or
@@ -112,9 +121,20 @@ All routes below are under `/api/v1`.
   `{branch_id,order_type,items:[{cms_item_id,qty}],table_number,
   delivery_address,customer_phone}` clients. `takeaway` is now supported too.
 - Both paths resolve all item/add-on names, prices, restaurant ownership, and
-  `is_available` from Strapi. Missing availability data is treated as
-  unavailable. Items without a confirmed CMS price cannot be ordered. Totals
-  include each add-on quantity and are stored server-side.
+  `is_available` from the PostgreSQL catalog. Items without a confirmed price
+  cannot be ordered. Totals include each add-on quantity and are stored server-side.
+
+### Public catalog and media
+
+- `GET /menu?restaurantId=<UUID>` returns published categories and items.
+- `GET /showcase?restaurantId=<UUID>` returns featured items.
+- `GET /homepage-showcase?restaurantId=<UUID>` returns active homepage slides.
+- `GET /media/:mediaId` returns a public, immutable cached image.
+- Authenticated `GET /ops/catalog`, `POST/PATCH/DELETE /ops/catalog/categories`,
+  `POST/PATCH/DELETE /ops/catalog/items`, and `POST/DELETE /ops/catalog/media`
+  provide restaurant-scoped catalog administration.
+- Menu-admin, manager, and owner roles can manage catalog content. Only owners
+  and managers can manage staff, promotions, and financial settings.
 
 ### Staff authentication and operations
 
@@ -125,15 +145,6 @@ All routes below are under `/api/v1`.
   `{method:"cash"|"manual_mpesa",receiptReference?}`.
 - `GET /ops/payments/daraja`, `PUT /ops/payments/daraja` manage Daraja settings.
   Manager access is required; credential fields are never returned by the API.
-- `GET /ops/settings/cms`, `PUT /ops/settings/cms` manage the Strapi REST API
-  URL and token. Manager or CMS admin access is required; CMS admins are
-  restricted to the CMS settings screen and cannot manage staff, payments,
-  inventory, or other control-room features. Saved tokens are encrypted with
-  AES-256-GCM using a key derived from `STAFF_JWT_SECRET`, and are never
-  returned. Rotating that secret requires the token to be entered again. Use an
-  HTTPS URL ending in `/api`; HTTP is accepted only for localhost development.
-  The API token must have the `find` and `update` permissions for the Menu Item
-  and Homepage Showcase Slide content types in Strapi (or a full-access token).
 - `GET /ops/inventory`, `PATCH /ops/inventory/:documentId`
   `{isAvailable?,stockQuantity?,parLevel?}`. Setting stock to zero
   automatically disables the published menu item; it cannot be re-enabled
@@ -148,10 +159,10 @@ All routes below are under `/api/v1`.
 - Public `GET /promotions` lists active, date-valid promotions and accepts an
   optional `restaurantId` filter.
 
-Staff role policy: managers can manage staff, promotions, showcase content,
-and menu inventory; CMS admins can only manage the restaurant's Strapi
-connection; cashiers and kitchen staff receive only their assigned work
-screens. Managers always have full access. Managers and cashiers can create
+Staff role policy: owners and managers can manage staff, promotions, showcase
+content, and menu inventory; menu admins can edit only catalog data; cashiers
+and kitchen staff receive only their assigned work screens. Owners and managers
+have full access. Managers and cashiers can create
 orders and record payments; managers,
 cashiers, and kitchen staff can view/update orders. Every staff lookup and
 operation is scoped to the restaurant from `staff_profiles`, and order/payment
@@ -175,42 +186,16 @@ are encrypted at rest with AES-256-GCM using a key derived from
 The callback must be reachable by Safaricom. Test STK Push in sandbox before
 enabling production.
 
-Managers configure Strapi in the CMS access tab; CMS admins use the dedicated
-CMS settings screen. In Strapi Admin, open **Settings → API Tokens**, create a
-custom-scope token, and grant `find` and `update` for **Menu Item** and
-**Homepage Showcase Slide**. Copy the token when Strapi displays it, then paste
-it directly into the control room over HTTPS. Create a different token for
-each Strapi instance (local and hosted); save each token in the matching engine
-CMS settings page. Saving first verifies that the token can read Menu Items;
-rejected credentials are not stored. After the new token is verified, revoke
-the replaced token in that Strapi instance. Never put API tokens in frontend
-`VITE_` variables or send them in chat.
-
-Keep the browser's `VITE_STRAPI_URL` and the engine's `CMS_API_URL` pointed at
-the same Strapi instance. For local development, the browser can use the
-machine's LAN address while the engine uses `http://127.0.0.1:1337/api`. For a
-hosted deployment, configure both sides for that hosted Strapi and use a token
-created by that exact instance; local and hosted tokens are not interchangeable.
-
-Each restaurant's CMS API token is encrypted at rest with AES-256-GCM and bound
-to that restaurant; it is never returned by the settings API. Environment
-variables remain a fallback until an administrator saves a
-restaurant-specific configuration.
+The source CMS importer is migration-only. Keep its credentials on the server
+and remove them after importing and validating the catalog. Never put its
+token in frontend `VITE_` variables or send it in chat.
 
 ## Validation
 
 - `pnpm build`
 - `pnpm test`
 
-Apply `supabase/migrations/202611250001_order_payments_daraja.sql` after the
-baseline schema before using Daraja or the added order/payment fields. Apply
-`supabase/migrations/202611300001_dine_in_tabs.sql` to enable tab state,
-one-active-tab-per-table enforcement, and idempotent order-round history. Run
-`pnpm db:setup` for a local development database. Keep `.env` local/private;
-the checked-in `.env.example` contains placeholders only. The local setup
-script applies every migration in filename order, including
-`202611300002_admin_control_room.sql`; apply that migration to a remote
-PostgreSQL database before using work-screen permissions. Apply
-`202611300003_cms_api_settings.sql` before using CMS settings and
-`202612010001_cms_admin_staff_role.sql` before creating CMS admin staff
-accounts.
+Run `pnpm db:setup` for a local development database. It applies the baseline,
+all versioned migrations, and local seed data. Keep `.env` local/private; the
+checked-in `.env.example` contains placeholders only. Render runs migrations
+before bootstrapping its configured restaurant and branch.

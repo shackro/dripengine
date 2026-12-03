@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { query } from "../lib/database.js";
 import { getStaffIdFromAccessToken } from "../lib/staffCredentials.js";
 
-export type StaffRole = "manager" | "admin" | "cashier" | "kitchen";
+export type StaffRole = "owner" | "manager" | "admin" | "cashier" | "kitchen";
 export type StaffWorkScreen = "admin" | "staff" | "kitchen";
 export interface StaffPrincipal {
   id: string;
@@ -14,7 +14,7 @@ export interface StaffPrincipal {
   workScreens: StaffWorkScreen[];
 }
 
-const validRoles = new Set(["manager", "admin", "cashier", "kitchen"]);
+const validRoles = new Set(["owner", "manager", "admin", "cashier", "kitchen"]);
 const validWorkScreens = new Set<StaffWorkScreen>(["admin", "staff", "kitchen"]);
 
 export async function requireStaff(
@@ -80,7 +80,7 @@ export function allowWorkScreens(...screens: StaffWorkScreen[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (
       !req.staff
-      || (req.staff.role !== "manager" && !screens.some((screen) => req.staff!.workScreens.includes(screen)))
+      || (!["owner", "manager"].includes(req.staff.role) && !screens.some((screen) => req.staff!.workScreens.includes(screen)))
     ) {
       res.status(403).json({ error: "This account is not assigned to that work screen" });
       return;

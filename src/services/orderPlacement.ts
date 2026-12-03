@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "../lib/database.js";
 import { findOrCreateCustomer } from "./customers.js";
-import { resolveCheckoutItems, type DishSelection, type ResolvedOrderItem } from "./cmsMenu.js";
+import { resolveCheckoutItems, type DishSelection, type ResolvedOrderItem } from "./menuCheckout.js";
 
 export interface CheckoutInput {
   branchId?: string;
