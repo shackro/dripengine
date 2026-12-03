@@ -1,22 +1,45 @@
 import "dotenv/config";
-import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
+import {
+  Pool,
+  type PoolClient,
+  type PoolConfig,
+  type QueryResult,
+  type QueryResultRow,
+} from "pg";
 
 let pool: Pool | undefined;
 
-export function getDatabasePool(): Pool {
-  if (pool) return pool;
-
-  const connectionString = process.env.DATABASE_URL;
+export function createDatabasePoolConfig(
+  env: { DATABASE_URL?: string; NODE_ENV?: string } = process.env,
+): PoolConfig {
+  const connectionString = env.DATABASE_URL;
   if (!connectionString) {
     throw new Error("DATABASE_URL is required for the operations database.");
   }
 
-  pool = new Pool({
+  const databaseUrl = URL.canParse(connectionString)
+    ? new URL(connectionString)
+    : undefined;
+  const hostname = databaseUrl?.hostname
+    .replace(/^\[|\]$/g, "")
+    .toLowerCase() ?? "";
+  const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(hostname);
+
+  return {
     connectionString,
     max: 10,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
-  });
+    ...(env.NODE_ENV === "production" || !isLoopback
+      ? { ssl: { rejectUnauthorized: false } }
+      : {}),
+  };
+}
+
+export function getDatabasePool(): Pool {
+  if (pool) return pool;
+
+  pool = new Pool(createDatabasePoolConfig());
   pool.on("error", (error) => {
     console.error("Unexpected PostgreSQL pool error", error.name);
   });

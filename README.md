@@ -50,11 +50,12 @@ Bootstrap never resets an existing manager password. Keep `STAFF_JWT_SECRET`
 stable across deploys: rotating it invalidates staff sessions and prevents
 decrypting saved CMS/Daraja credentials.
 
-Use the production PostgreSQL provider's TLS connection string in
-`DATABASE_URL`. Do not reuse the CMS database. Before accepting orders, verify
-`/ready`, the Vercel site's CORS origin, the CMS menu/API connection, and
-production Daraja settings. Sandbox credentials must not be used for live
-payments.
+Set `DATABASE_URL` to the production PostgreSQL provider's connection string.
+The engine enables TLS automatically for production and remote database
+connections; local loopback PostgreSQL stays unchanged. Do not reuse the CMS
+database. Before accepting orders, verify `/ready`, the Vercel site's CORS
+origin, the CMS menu/API connection, and production Daraja settings. Sandbox
+credentials must not be used for live payments.
 
 ### First manager
 
