@@ -8,7 +8,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "tsx scripts/migrateDatabase.ts && if [ \"$NODE_ENV\" = \"production\" ]; then CONFIRM_PRODUCTION_CATALOG_IMPORT=YES tsx scripts/importCmsCatalog.ts --apply; fi && node dist/server.js",
-    "test": "tsx --test src/services/orderPlacement.test.ts src/services/menuCheckout.test.ts src/services/daraja.test.ts src/routes/operations.test.ts src/routes/menu.test.ts src/middleware/cors.test.ts src/lib/staffCredentials.test.ts src/lib/database.test.ts src/schemas/operationsSchemas.test.ts src/schemas/menuSchemas.test.ts",
+    "test": "tsx --test src/services/orderPlacement.test.ts src/services/menuCheckout.test.ts src/services/menuCatalog.test.ts src/services/daraja.test.ts src/routes/operations.test.ts src/routes/menu.test.ts src/middleware/cors.test.ts src/lib/staffCredentials.test.ts src/lib/database.test.ts src/schemas/operationsSchemas.test.ts src/schemas/menuSchemas.test.ts",
     "db:migrate": "tsx scripts/migrateDatabase.ts",
     "db:import-cms": "tsx scripts/importCmsCatalog.ts",
     "db:bootstrap": "tsx scripts/bootstrapProduction.ts",

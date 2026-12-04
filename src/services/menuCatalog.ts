@@ -49,6 +49,47 @@ type MenuItemRow = QueryResultRow & {
   }[];
 };
 
+const MENU_IMAGE_FALLBACKS: Record<string, string> = {
+  burgers: "photo-1568901346375-23c9450c58cd",
+  chicken: "photo-1606755962773-d324e0a13086",
+  wings: "photo-1527477396000-e27163b481c2",
+  fries: "photo-1573080496219-bb080dd4f877",
+  sides: "photo-1639024471283-03518883512d",
+  shakes: "photo-1572490122747-3968b75cc699",
+  drinks: "photo-1544145945-f90425340c7e",
+  sauces: "photo-1472476443507-c7a5948772fc",
+  coffee: "photo-1495474472287-4d71bcdd2085",
+  waffles: "photo-1562376552-0d160a2f238d",
+  food: "photo-1504674900247-0877df9cc836",
+};
+
+export function fallbackMenuImageUrl(categoryName: string | null): string {
+  const category = categoryName?.toLowerCase() ?? "";
+  const imageId = category.includes("waffle")
+    ? MENU_IMAGE_FALLBACKS.waffles
+    : category.includes("shake")
+      ? MENU_IMAGE_FALLBACKS.shakes
+      : category.includes("wing")
+        ? MENU_IMAGE_FALLBACKS.wings
+        : category.includes("chicken")
+          ? MENU_IMAGE_FALLBACKS.chicken
+          : category.includes("burger")
+            ? MENU_IMAGE_FALLBACKS.burgers
+            : category.includes("fries")
+              ? MENU_IMAGE_FALLBACKS.fries
+              : category.includes("sauce")
+                ? MENU_IMAGE_FALLBACKS.sauces
+                : category.includes("side")
+                  ? MENU_IMAGE_FALLBACKS.sides
+                  : category.includes("coffee") || category.includes("hot")
+                    ? MENU_IMAGE_FALLBACKS.coffee
+                    : category.includes("drink") || category.includes("water")
+                      || category.includes("soda") || category.includes("minute maid")
+                      ? MENU_IMAGE_FALLBACKS.drinks
+                    : MENU_IMAGE_FALLBACKS.food;
+  return `https://images.unsplash.com/${imageId}?auto=format&fit=crop&w=1200&q=85`;
+}
+
 const itemSelect = `
   select
     item.id::text,
@@ -146,6 +187,13 @@ function mapItem(item: MenuItemRow, baseUrl: string) {
       : []),
     ...gallery,
   ].slice(0, 3);
+  if (images.length === 0) {
+    images.push({
+      url: fallbackMenuImageUrl(item.category_name),
+      label: "Illustrative image",
+      alternative_text: `Illustrative image for ${item.name}`,
+    });
+  }
 
   return {
     id: item.document_id,
