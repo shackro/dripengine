@@ -130,7 +130,9 @@ All routes below are under `/api/v1`.
 
 ### Public catalog and media
 
-- `GET /menu?restaurantId=<UUID>` returns published categories and items.
+- `GET /menu?restaurantId=<UUID>` returns published categories and items. Items
+  without catalog media use a category-matched Unsplash image as an illustration
+  until restaurant photos are uploaded in the catalog admin.
 - `GET /showcase?restaurantId=<UUID>` returns featured items.
 - `GET /homepage-showcase?restaurantId=<UUID>` returns active homepage slides.
 - `GET /media/:mediaId` returns a public, immutable cached image.
